@@ -30,7 +30,15 @@ public class SecurityConfig {
             // Browser forms keep CSRF protection (Thymeleaf injects the token).
             // The JSON API is exempted so API clients are not blocked; it still
             // requires an authenticated session.
-            .csrf(csrf -> csrf.ignoringRequestMatchers("/tasks/api/**", "/api/**"));
+            .csrf(csrf -> csrf.ignoringRequestMatchers("/tasks/api/**", "/api/**"))
+            .headers(headers -> headers
+                .frameOptions(frame -> frame.deny())
+                .contentTypeOptions(content -> {})
+                .referrerPolicy(referrer -> referrer.policy(
+                        org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter.ReferrerPolicy.SAME_ORIGIN))
+                .permissionsPolicy(permissions -> permissions.policy("camera=(), microphone=(), geolocation=()")))
+            .sessionManagement(session -> session
+                .sessionFixation(fixation -> fixation.migrateSession()));
         return http.build();
     }
 

@@ -6,7 +6,7 @@ import jakarta.validation.constraints.Size;
 public class CommentDTO {
     @NotBlank
     private String taskId;
-    @NotBlank
+    // Ignored on write: the server sets author from the signed-in user.
     @Size(max = 100)
     private String author;
     @NotBlank

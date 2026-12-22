@@ -10,6 +10,8 @@ import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
+import jakarta.validation.Valid;
+import org.springframework.validation.BindingResult;
 
 import java.util.List;
 
@@ -43,7 +45,7 @@ public class TaskController {
             return "tasks/index";
         } catch (Exception e) {
             model.addAttribute("tasks", List.of());
-            model.addAttribute("error", "Database connection failed: " + e.getMessage());
+            model.addAttribute("error", "Tasks could not be loaded. Please try again.");
             model.addAttribute("isAuthenticated", false);
             return "tasks/index";
         }
@@ -56,9 +58,14 @@ public class TaskController {
     }
 
     @PostMapping
-    public String createFromForm(@ModelAttribute com.example.springdemo.dto.TaskDto dto, 
+    public String createFromForm(@Valid @ModelAttribute("task") com.example.springdemo.dto.TaskDto dto, BindingResult bindingResult, 
                                  @AuthenticationPrincipal OAuth2User principal,
-                                 RedirectAttributes redirectAttributes) {
+                                 RedirectAttributes redirectAttributes, Model model) {
+        if (bindingResult.hasErrors()) {
+            model.addAttribute("error", bindingResult.getFieldError() != null
+                    ? bindingResult.getFieldError().getDefaultMessage() : "Please check the form.");
+            return "tasks/form";
+        }
         try {
             String owner = ownerOf(principal);
             Task created = taskService.create(dto, owner);
@@ -67,7 +74,7 @@ public class TaskController {
             return "redirect:/tasks";
         } catch (Exception e) {
             redirectAttributes.addFlashAttribute("error", 
-                "Failed to create task: " + e.getMessage());
+                "Failed to create task. Please try again.");
             return "redirect:/tasks/new";
         }
     }
@@ -93,9 +100,15 @@ public class TaskController {
 
     @PostMapping("/{id}/update")
     public String updateFromForm(@PathVariable String id,
-                                 @ModelAttribute TaskDto dto,
+                                 @Valid @ModelAttribute("task") TaskDto dto, BindingResult bindingResult,
                                  @AuthenticationPrincipal OAuth2User principal,
-                                 RedirectAttributes redirectAttributes) {
+                                 RedirectAttributes redirectAttributes, Model model) {
+        if (bindingResult.hasErrors()) {
+            model.addAttribute("taskId", id);
+            model.addAttribute("error", bindingResult.getFieldError() != null
+                    ? bindingResult.getFieldError().getDefaultMessage() : "Please check the form.");
+            return "tasks/form";
+        }
         try {
             return taskService.updateForOwner(id, dto, ownerOf(principal))
                     .map(updated -> {
@@ -109,7 +122,7 @@ public class TaskController {
                     });
         } catch (Exception e) {
             redirectAttributes.addFlashAttribute("error", 
-                "Failed to update task: " + e.getMessage());
+                "Failed to update task. Please try again.");
             return "redirect:/tasks/edit/" + id;
         }
     }
@@ -123,7 +136,7 @@ public class TaskController {
                 deleted ? "Task deleted successfully." : "Task not found");
         } catch (Exception e) {
             redirectAttributes.addFlashAttribute("error", 
-                "Failed to delete task: " + e.getMessage());
+                "Failed to delete task. Please try again.");
         }
         return "redirect:/tasks";
     }
@@ -134,13 +147,13 @@ public class TaskController {
         try {
             return ResponseEntity.ok(taskService.listForOwner(ownerOf(principal)));
         } catch (Exception e) {
-            return ResponseEntity.status(500).body(new ErrorResponse("Failed to load tasks", e.getMessage()));
+            return ResponseEntity.status(500).body(new ErrorResponse("Failed to load tasks", "Please try again later."));
         }
     }
 
     @PostMapping("/api")
     @ResponseBody
-    public ResponseEntity<?> createApi(@RequestBody TaskDto dto, @AuthenticationPrincipal OAuth2User principal) throws Exception {
+    public ResponseEntity<?> createApi(@Valid @RequestBody TaskDto dto, @AuthenticationPrincipal OAuth2User principal) throws Exception {
         String owner = ownerOf(principal);
         Task created = taskService.create(dto, owner);
         return ResponseEntity.ok(created);
@@ -154,20 +167,20 @@ public class TaskController {
                     .<ResponseEntity<?>>map(ResponseEntity::ok)
                     .orElseGet(() -> ResponseEntity.notFound().build());
         } catch (Exception e) {
-            return ResponseEntity.status(500).body(new ErrorResponse("Failed to fetch task from IPFS", e.getMessage()));
+            return ResponseEntity.status(500).body(new ErrorResponse("Failed to fetch task from IPFS", "Please try again later."));
         }
     }
 
     @PutMapping("/api/{id}")
     @ResponseBody
-    public ResponseEntity<?> updateApi(@PathVariable String id, @RequestBody TaskDto dto,
+    public ResponseEntity<?> updateApi(@PathVariable String id, @Valid @RequestBody TaskDto dto,
                                        @AuthenticationPrincipal OAuth2User principal) {
         try {
             return taskService.updateForOwner(id, dto, ownerOf(principal))
                     .<ResponseEntity<?>>map(ResponseEntity::ok)
                     .orElseGet(() -> ResponseEntity.notFound().build());
         } catch (Exception e) {
-            return ResponseEntity.status(500).body(new ErrorResponse("Failed to update task", e.getMessage()));
+            return ResponseEntity.status(500).body(new ErrorResponse("Failed to update task", "Please try again later."));
         }
     }
 
@@ -179,7 +192,7 @@ public class TaskController {
                     ? ResponseEntity.noContent().build()
                     : ResponseEntity.notFound().build();
         } catch (Exception e) {
-            return ResponseEntity.status(500).body(new ErrorResponse("Failed to delete task", e.getMessage()));
+            return ResponseEntity.status(500).body(new ErrorResponse("Failed to delete task", "Please try again later."));
         }
     }
 
@@ -187,7 +200,7 @@ public class TaskController {
     @ExceptionHandler(Exception.class)
     public String handleUiException(Exception e, RedirectAttributes redirectAttributes) {
         redirectAttributes.addFlashAttribute("error", 
-            "An error occurred: " + e.getMessage());
+            "An unexpected error occurred. Please try again.");
         return "redirect:/tasks";
     }
 

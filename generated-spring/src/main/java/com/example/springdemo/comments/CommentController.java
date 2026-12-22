@@ -1,6 +1,8 @@
 package com.example.springdemo.comments;
 
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.core.user.OAuth2User;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
 
@@ -17,8 +19,12 @@ public class CommentController {
     }
 
     @PostMapping
-    public ResponseEntity<Comment> add(@Validated @RequestBody CommentDTO dto) {
-        Comment created = service.addComment(dto);
+    public ResponseEntity<Comment> add(@Validated @RequestBody CommentDTO dto,
+                                       @AuthenticationPrincipal OAuth2User principal) {
+        // Author is always the signed-in GitHub login; any author value in
+        // the request body is ignored so it cannot be spoofed.
+        String author = principal != null ? principal.getAttribute("login") : "anonymous";
+        Comment created = service.addComment(dto, author);
         return ResponseEntity.created(URI.create("/api/comments/" + created.getId())).body(created);
     }
 

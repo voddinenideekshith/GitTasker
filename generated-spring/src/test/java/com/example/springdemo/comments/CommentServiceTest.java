@@ -31,7 +31,7 @@ class CommentServiceTest {
         saved.setId("c1");
         when(repository.save(any(Comment.class))).thenReturn(saved);
 
-        Comment result = service.addComment(dto);
+        Comment result = service.addComment(dto, "tester");
 
         assertThat(result).isNotNull();
         assertThat(result.getId()).isEqualTo("c1");

@@ -12,8 +12,8 @@ public class CommentService {
         this.repository = repository;
     }
 
-    public Comment addComment(CommentDTO dto) {
-        Comment c = new Comment(dto.getTaskId(), dto.getAuthor(), dto.getContent());
+    public Comment addComment(CommentDTO dto, String author) {
+        Comment c = new Comment(dto.getTaskId(), author, dto.getContent());
         return repository.save(c);
     }
 
