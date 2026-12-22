@@ -12,6 +12,8 @@ public class Task {
     private String cid;
     private String status;
     private String owner;
+    /** Display login captured at write time; owner holds the stable key. */
+    private String ownerLogin;
 
     public Task() {}
 
@@ -70,5 +72,13 @@ public class Task {
 
     public void setOwner(String owner) {
         this.owner = owner;
+    }
+
+    public String getOwnerLogin() {
+        return ownerLogin;
+    }
+
+    public void setOwnerLogin(String ownerLogin) {
+        this.ownerLogin = ownerLogin;
     }
 }

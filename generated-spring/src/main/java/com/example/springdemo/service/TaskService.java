@@ -3,6 +3,7 @@ package com.example.springdemo.service;
 import com.example.springdemo.domain.Task;
 import com.example.springdemo.dto.TaskDto;
 import com.example.springdemo.repository.TaskRepository;
+import com.example.springdemo.security.OwnerIdentity;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.cache.annotation.Cacheable;
@@ -46,6 +47,11 @@ public class TaskService {
 
     @CacheEvict(value = "tasks", allEntries = true)
     public Task create(TaskDto dto, String owner) throws Exception {
+        return create(dto, new OwnerIdentity(owner, owner));
+    }
+
+    @CacheEvict(value = "tasks", allEntries = true)
+    public Task create(TaskDto dto, OwnerIdentity owner) throws Exception {
         try {
             String json = mapper.writeValueAsString(dto);
             String cid = ipfsService.add(json);
@@ -54,7 +60,8 @@ public class TaskService {
             t.setDescription(dto.getDescription());
             t.setCid(cid);
             t.setStatus(dto.getStatus());
-            t.setOwner(owner);
+            t.setOwner(owner.stableKey());
+            t.setOwnerLogin(owner.login());
             return repository.save(t);
         } catch (Exception e) {
             System.err.println("Redis cache error (create): " + e.getMessage());
@@ -95,18 +102,34 @@ public class TaskService {
     }
 
     // ---- Owner-scoped operations (used by the web/API controllers) ----
+    // Lookups match every key in OwnerIdentity.keys() so legacy rows keyed
+    // by the mutable login keep working; writes store the stable key and
+    // updating a legacy row migrates it.
 
     public List<Task> listForOwner(String owner) {
-        return repository.findByOwner(owner);
+        return listForOwner(new OwnerIdentity(owner, owner));
+    }
+
+    public List<Task> listForOwner(OwnerIdentity owner) {
+        return repository.findByOwnerIn(owner.keys());
     }
 
     public Optional<Task> findByIdForOwner(String id, String owner) {
-        return repository.findByIdAndOwner(id, owner);
+        return findByIdForOwner(id, new OwnerIdentity(owner, owner));
+    }
+
+    public Optional<Task> findByIdForOwner(String id, OwnerIdentity owner) {
+        return repository.findByIdAndOwnerIn(id, owner.keys());
     }
 
     @CacheEvict(value = "tasks", allEntries = true)
     public Optional<Task> updateForOwner(String id, TaskDto dto, String owner) throws Exception {
-        Optional<Task> existing = repository.findByIdAndOwner(id, owner);
+        return updateForOwner(id, dto, new OwnerIdentity(owner, owner));
+    }
+
+    @CacheEvict(value = "tasks", allEntries = true)
+    public Optional<Task> updateForOwner(String id, TaskDto dto, OwnerIdentity owner) throws Exception {
+        Optional<Task> existing = repository.findByIdAndOwnerIn(id, owner.keys());
         if (existing.isEmpty()) {
             return Optional.empty();
         }
@@ -116,12 +139,20 @@ public class TaskService {
         task.setTitle(dto.getTitle());
         task.setDescription(dto.getDescription());
         task.setStatus(dto.getStatus());
+        // Opportunistic migration of legacy login-keyed rows.
+        task.setOwner(owner.stableKey());
+        task.setOwnerLogin(owner.login());
         return Optional.of(repository.save(task));
     }
 
     @CacheEvict(value = "tasks", allEntries = true)
     public boolean deleteForOwner(String id, String owner) {
-        Optional<Task> existing = repository.findByIdAndOwner(id, owner);
+        return deleteForOwner(id, new OwnerIdentity(owner, owner));
+    }
+
+    @CacheEvict(value = "tasks", allEntries = true)
+    public boolean deleteForOwner(String id, OwnerIdentity owner) {
+        Optional<Task> existing = repository.findByIdAndOwnerIn(id, owner.keys());
         if (existing.isEmpty()) {
             return false;
         }
@@ -130,7 +161,11 @@ public class TaskService {
     }
 
     public Optional<Task> getTaskByCidForOwner(String cid, String owner) {
-        return repository.findByCidAndOwner(cid, owner);
+        return getTaskByCidForOwner(cid, new OwnerIdentity(owner, owner));
+    }
+
+    public Optional<Task> getTaskByCidForOwner(String cid, OwnerIdentity owner) {
+        return repository.findByCidAndOwnerIn(cid, owner.keys());
     }
 
     @Cacheable(value = "ipfs-tasks", key = "#cid")

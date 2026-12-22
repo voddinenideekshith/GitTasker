@@ -23,13 +23,17 @@ in-memory (`spring.cache.type=simple`).
 Database: MongoDB Atlas free tier. IPFS: a pinning service with a
 Kubo-compatible API, or a self-hosted Kubo node. Without `IPFS_API_URL` the
 app runs in explicit stub mode (mock CIDs) — **not acceptable for launch**.
+Production must set `IPFS_REQUIRED=true`: startup then fails fast when
+`IPFS_API_URL` is missing instead of issuing mock CIDs, and
+`/actuator/health/readiness` reports DOWN if required IPFS is unavailable.
+`render.yaml` already sets `IPFS_REQUIRED=true`.
 
 ## Required environment variables (names only)
 
 - `SPRING_DATA_MONGODB_URI`, `SPRING_DATA_MONGODB_DATABASE`
 - `SPRING_SECURITY_OAUTH2_CLIENT_REGISTRATION_GITHUB_CLIENT_ID`
 - `SPRING_SECURITY_OAUTH2_CLIENT_REGISTRATION_GITHUB_CLIENT_SECRET`
-- `IPFS_API_URL`, `IPFS_API_KEY`, `IPFS_GATEWAY_URL`
+- `IPFS_API_URL`, `IPFS_API_KEY`, `IPFS_GATEWAY_URL`, `IPFS_REQUIRED=true`
 - `SESSION_COOKIE_SECURE=true` (behind HTTPS), `SPRING_THYMELEAF_CACHE=true`
 - `PORT` (set by the host)
 
@@ -44,12 +48,18 @@ app runs in explicit stub mode (mock CIDs) — **not acceptable for launch**.
    callback for development). Owner creates/changes the OAuth app.
 3. **DNS:** point `gittasker.gritgrid.in` at the chosen host per its custom
    domain instructions; enable HTTPS. Owner changes DNS.
-4. **Workflow permission:** the Muse GitHub App cannot edit
-   `.github/workflows/*`. Either grant it the `workflows` permission or apply
-   manually: `ci.yml` JDK 17 -> 21 (pom targets Java 21; this is the failing
-   CI check), delete duplicate `maven-test.yml`, and make
-   `deploy.yml`/`acr-build-and-deploy.yml` manual-only (`workflow_dispatch`)
-   so merging to `main` cannot auto-deploy to Azure.
+4. **Workflow permission (P0, blocks safe merge):** the Muse GitHub App
+   cannot edit `.github/workflows/*` (403). Either grant it the `workflows`
+   permission (repo Settings -> GitHub Apps / installation permissions) or
+   apply these exact manual edits on GitHub:
+   - `deploy.yml` and `acr-build-and-deploy.yml`: delete the
+     `on: push: branches: [main]` trigger so only `on: workflow_dispatch:`
+     remains — merging to `main` must never auto-deploy to Azure.
+   - `ci.yml`: JDK 17 -> 21 (pom targets Java 21; this is the failing CI
+     check).
+   - Delete duplicate `maven-test.yml`.
+   Corrected copies of the three kept workflows are already committed
+   locally on the launch branch; they just cannot be pushed by the App.
 5. **Remaining junk:** the bundled Windows JDK tree and other tracked junk
    listed in the launch patch can be removed in one local commit:
    `git rm -r java-1.8.0-openjdk-1.8.0.392-1.b08.redhat.windows.x86_64` plus
@@ -64,3 +74,17 @@ PR #1 (UI) into `main`, then PR #2 (launch readiness, stacked on #1),
 after ChatGPT independent review and owner merge approval. CI must be green
 on the merged head; until workflow step 4 is done, one duplicate CI check
 will keep failing on JDK 17.
+
+## Security notes (review-fix branch)
+
+- **CSRF:** all cookie-authenticated writes, including `/tasks/api/**` and
+  `/api/comments`, require a CSRF token. Browser forms include it
+  automatically; JavaScript/API clients must read the `XSRF-TOKEN` cookie
+  and send it as the `X-XSRF-TOKEN` header (see `gtFetch()` in
+  `static/js/gittasker.js`).
+- **Comments** are owner-scoped through their task: listing or adding
+  comments on a missing or other-owned task returns 404.
+- **Owner identity:** tasks are keyed by the immutable GitHub numeric id
+  (`github:<id>`), not the mutable login. Legacy login-keyed rows still
+  match on read and are rewritten to the stable key on update; the login is
+  kept only as a display field (`ownerLogin`).

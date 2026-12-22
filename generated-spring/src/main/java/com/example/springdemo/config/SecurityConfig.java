@@ -6,6 +6,8 @@ import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
+import org.springframework.security.web.csrf.CsrfTokenRequestAttributeHandler;
 
 @Configuration
 public class SecurityConfig {
@@ -27,10 +29,15 @@ public class SecurityConfig {
                 .logoutSuccessUrl("/")
                 .permitAll()
             )
-            // Browser forms keep CSRF protection (Thymeleaf injects the token).
-            // The JSON API is exempted so API clients are not blocked; it still
-            // requires an authenticated session.
-            .csrf(csrf -> csrf.ignoringRequestMatchers("/tasks/api/**", "/api/**"))
+            // CSRF protection applies to every state-changing request,
+            // including the cookie-authenticated JSON APIs (/tasks/api/**,
+            // /api/**): session cookies alone must never authorize a write.
+            // Thymeleaf forms inject the token automatically. JavaScript
+            // clients read the XSRF-TOKEN cookie (not HttpOnly) and send it
+            // back as the X-XSRF-TOKEN header; see gittasker.js gtFetch().
+            .csrf(csrf -> csrf
+                .csrfTokenRepository(CookieCsrfTokenRepository.withHttpOnlyFalse())
+                .csrfTokenRequestHandler(new CsrfTokenRequestAttributeHandler()))
             .headers(headers -> headers
                 .frameOptions(frame -> frame.deny())
                 .contentTypeOptions(content -> {})

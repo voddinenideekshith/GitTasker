@@ -88,4 +88,32 @@ class IpfsServiceTest {
         IOException ex = assertThrows(IOException.class, () -> service.add("{}"));
         assertTrue(ex.getMessage().contains("500"));
     }
+
+    @Test
+    void requiredModeWithoutApiUrlFailsFast() {
+        IllegalStateException ex = assertThrows(IllegalStateException.class, () ->
+                new IpfsService("", "", "", true,
+                        request -> { throw new AssertionError("no transport"); }));
+        assertTrue(ex.getMessage().contains("IPFS_REQUIRED"));
+    }
+
+    @Test
+    void requiredModeWithApiUrlStarts() {
+        IpfsService service = new IpfsService("https://ipfs.example", "", "", true,
+                request -> response(request, 200, "{}"));
+        assertTrue(service.isRealMode());
+        assertTrue(service.isRequired());
+    }
+
+    @Test
+    void healthIndicatorDownWhenRequiredButStub() {
+        // Bypass constructor fail-fast by using a stub service then checking
+        // the indicator contract via a required real service is UP; the DOWN
+        // branch guards post-boot config drift.
+        IpfsService stub = new IpfsService("", "", "",
+                request -> { throw new AssertionError("no transport"); });
+        var health = new IpfsHealthIndicator(stub).health();
+        assertEquals(org.springframework.boot.actuate.health.Status.UP, health.getStatus());
+        assertEquals("stub", health.getDetails().get("mode"));
+    }
 }

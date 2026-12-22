@@ -1,5 +1,6 @@
 package com.example.springdemo.controller;
 
+import com.example.springdemo.domain.TaskNotFoundException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
@@ -27,6 +28,13 @@ public class ApiExceptionHandler {
                 .forEach(error -> fields.putIfAbsent(error.getField(), error.getDefaultMessage()));
         return ResponseEntity.badRequest()
                 .body(Map.of("error", "Validation failed", "fields", fields));
+    }
+
+    @ExceptionHandler(TaskNotFoundException.class)
+    public ResponseEntity<Map<String, Object>> taskNotFound(TaskNotFoundException ex) {
+        // Same response for missing and other-owned tasks: no existence leak.
+        return ResponseEntity.status(HttpStatus.NOT_FOUND)
+                .body(Map.of("error", "Task not found"));
     }
 
     @ExceptionHandler(Exception.class)

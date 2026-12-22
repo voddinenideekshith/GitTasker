@@ -29,6 +29,11 @@ import java.util.UUID;
  * When no API URL is configured the service runs in explicit stub mode:
  * add() returns a clearly-marked mock CID and nothing is stored on IPFS.
  * Stub mode is for local development only, not a public launch.
+ *
+ * Production gate: set ipfs.required=true (env IPFS_REQUIRED=true) for any
+ * public deployment. Startup then fails fast when no API URL is configured
+ * instead of silently issuing mock CIDs, and IpfsHealthIndicator reports
+ * DOWN for the readiness probe if required IPFS is unavailable.
  */
 @Service
 public class IpfsService {
@@ -38,6 +43,7 @@ public class IpfsService {
     private final String apiUrl;
     private final String apiKey;
     private final String gatewayUrl;
+    private final boolean required;
     /** Transport seam so tests can fake the IPFS API without sockets. */
     interface Transport {
         HttpResponse<String> send(HttpRequest request) throws Exception;
@@ -48,8 +54,9 @@ public class IpfsService {
 
     public IpfsService(@Value("${ipfs.api-url:}") String apiUrl,
                        @Value("${ipfs.api-key:}") String apiKey,
-                       @Value("${ipfs.gateway-url:}") String gatewayUrl) {
-        this(apiUrl, apiKey, gatewayUrl, defaultTransport());
+                       @Value("${ipfs.gateway-url:}") String gatewayUrl,
+                       @Value("${ipfs.required:false}") boolean required) {
+        this(apiUrl, apiKey, gatewayUrl, required, defaultTransport());
     }
 
     private static Transport defaultTransport() {
@@ -58,14 +65,31 @@ public class IpfsService {
     }
 
     IpfsService(String apiUrl, String apiKey, String gatewayUrl, Transport transport) {
+        this(apiUrl, apiKey, gatewayUrl, false, transport);
+    }
+
+    IpfsService(String apiUrl, String apiKey, String gatewayUrl, boolean required, Transport transport) {
         this.apiUrl = trimTrailingSlash(apiUrl);
         this.apiKey = apiKey == null ? "" : apiKey.trim();
         this.gatewayUrl = trimTrailingSlash(gatewayUrl);
+        this.required = required;
         this.transport = transport;
+        if (!isRealMode() && required) {
+            // Fail fast: a public deployment must never issue mock CIDs.
+            throw new IllegalStateException(
+                    "IPFS_REQUIRED=true but IPFS_API_URL is not configured; "
+                    + "refusing to start in stub mode. Configure a real IPFS "
+                    + "API URL or unset IPFS_REQUIRED for local development.");
+        }
         if (!isRealMode()) {
             log.warn("IPFS_API_URL is not configured: IpfsService is in STUB mode, "
-                    + "task CIDs are mock values and nothing is stored on IPFS.");
+                    + "task CIDs are mock values and nothing is stored on IPFS. "
+                    + "Set IPFS_REQUIRED=true in production to fail startup instead.");
         }
+    }
+
+    public boolean isRequired() {
+        return required;
     }
 
     public boolean isRealMode() {
