@@ -23,10 +23,14 @@ public class TaskController {
         this.taskService = taskService;
     }
 
+    private static String ownerOf(OAuth2User principal) {
+        return principal != null ? principal.getAttribute("login") : "anonymous";
+    }
+
     @GetMapping
     public String list(@AuthenticationPrincipal OAuth2User oauth2User, Model model) {
         try {
-            List<Task> tasks = taskService.listAll();
+            List<Task> tasks = taskService.listForOwner(ownerOf(oauth2User));
             model.addAttribute("tasks", tasks);
             model.addAttribute("isAuthenticated", oauth2User != null);
             if (oauth2User != null) {
@@ -56,7 +60,7 @@ public class TaskController {
                                  @AuthenticationPrincipal OAuth2User principal,
                                  RedirectAttributes redirectAttributes) {
         try {
-            String owner = principal != null ? principal.getAttribute("login") : "anonymous";
+            String owner = ownerOf(principal);
             Task created = taskService.create(dto, owner);
             redirectAttributes.addFlashAttribute("message", 
                 "Task created successfully! CID: " + created.getCid());
@@ -69,8 +73,9 @@ public class TaskController {
     }
 
     @GetMapping("/edit/{id}")
-    public String editForm(@PathVariable String id, Model model, RedirectAttributes redirectAttributes) {
-        return taskService.findById(id)
+    public String editForm(@PathVariable String id, @AuthenticationPrincipal OAuth2User principal,
+                           Model model, RedirectAttributes redirectAttributes) {
+        return taskService.findByIdForOwner(id, ownerOf(principal))
                 .map(task -> {
                     TaskDto dto = new TaskDto();
                     dto.setTitle(task.getTitle());
@@ -89,9 +94,10 @@ public class TaskController {
     @PostMapping("/{id}/update")
     public String updateFromForm(@PathVariable String id,
                                  @ModelAttribute TaskDto dto,
+                                 @AuthenticationPrincipal OAuth2User principal,
                                  RedirectAttributes redirectAttributes) {
         try {
-            return taskService.update(id, dto)
+            return taskService.updateForOwner(id, dto, ownerOf(principal))
                     .map(updated -> {
                         redirectAttributes.addFlashAttribute("message", 
                             "Task updated successfully! New CID: " + updated.getCid());
@@ -109,11 +115,12 @@ public class TaskController {
     }
 
     @PostMapping("/{id}/delete")
-    public String deleteFromForm(@PathVariable String id, RedirectAttributes redirectAttributes) {
+    public String deleteFromForm(@PathVariable String id, @AuthenticationPrincipal OAuth2User principal,
+                                 RedirectAttributes redirectAttributes) {
         try {
-            taskService.delete(id);
-            redirectAttributes.addFlashAttribute("message", 
-                "Task deleted successfully. IPFS data remains immutable.");
+            boolean deleted = taskService.deleteForOwner(id, ownerOf(principal));
+            redirectAttributes.addFlashAttribute(deleted ? "message" : "error",
+                deleted ? "Task deleted successfully." : "Task not found");
         } catch (Exception e) {
             redirectAttributes.addFlashAttribute("error", 
                 "Failed to delete task: " + e.getMessage());
@@ -123,9 +130,9 @@ public class TaskController {
 
     @GetMapping("/api")
     @ResponseBody
-    public ResponseEntity<?> listApi() {
+    public ResponseEntity<?> listApi(@AuthenticationPrincipal OAuth2User principal) {
         try {
-            return ResponseEntity.ok(taskService.listAll());
+            return ResponseEntity.ok(taskService.listForOwner(ownerOf(principal)));
         } catch (Exception e) {
             return ResponseEntity.status(500).body(new ErrorResponse("Failed to load tasks", e.getMessage()));
         }
@@ -134,17 +141,18 @@ public class TaskController {
     @PostMapping("/api")
     @ResponseBody
     public ResponseEntity<?> createApi(@RequestBody TaskDto dto, @AuthenticationPrincipal OAuth2User principal) throws Exception {
-        String owner = principal != null ? principal.getAttribute("login") : "anonymous";
+        String owner = ownerOf(principal);
         Task created = taskService.create(dto, owner);
         return ResponseEntity.ok(created);
     }
 
     @GetMapping("/api/ipfs/{cid}")
     @ResponseBody
-    public ResponseEntity<?> getTaskByCid(@PathVariable String cid) {
+    public ResponseEntity<?> getTaskByCid(@PathVariable String cid, @AuthenticationPrincipal OAuth2User principal) {
         try {
-            Task task = taskService.getTask(cid);
-            return ResponseEntity.ok(task);
+            return taskService.getTaskByCidForOwner(cid, ownerOf(principal))
+                    .<ResponseEntity<?>>map(ResponseEntity::ok)
+                    .orElseGet(() -> ResponseEntity.notFound().build());
         } catch (Exception e) {
             return ResponseEntity.status(500).body(new ErrorResponse("Failed to fetch task from IPFS", e.getMessage()));
         }
@@ -152,9 +160,10 @@ public class TaskController {
 
     @PutMapping("/api/{id}")
     @ResponseBody
-    public ResponseEntity<?> updateApi(@PathVariable String id, @RequestBody TaskDto dto) {
+    public ResponseEntity<?> updateApi(@PathVariable String id, @RequestBody TaskDto dto,
+                                       @AuthenticationPrincipal OAuth2User principal) {
         try {
-            return taskService.update(id, dto)
+            return taskService.updateForOwner(id, dto, ownerOf(principal))
                     .<ResponseEntity<?>>map(ResponseEntity::ok)
                     .orElseGet(() -> ResponseEntity.notFound().build());
         } catch (Exception e) {
@@ -164,10 +173,11 @@ public class TaskController {
 
     @DeleteMapping("/api/{id}")
     @ResponseBody
-    public ResponseEntity<?> deleteApi(@PathVariable String id) {
+    public ResponseEntity<?> deleteApi(@PathVariable String id, @AuthenticationPrincipal OAuth2User principal) {
         try {
-            taskService.delete(id);
-            return ResponseEntity.noContent().build();
+            return taskService.deleteForOwner(id, ownerOf(principal))
+                    ? ResponseEntity.noContent().build()
+                    : ResponseEntity.notFound().build();
         } catch (Exception e) {
             return ResponseEntity.status(500).body(new ErrorResponse("Failed to delete task", e.getMessage()));
         }
