@@ -62,4 +62,30 @@ class TaskServiceTest {
         List<Task> result = service.listAll();
         assertEquals(2, result.size());
     }
+
+    @Test
+    void testListForOwnerOnlyReturnsOwnersTasks() {
+        Task mine = new Task("1", "t1", "d1", "cid1", "pending", "alice");
+        when(repository.findByOwner("alice")).thenReturn(List.of(mine));
+        List<Task> result = service.listForOwner("alice");
+        assertEquals(1, result.size());
+        assertEquals("alice", result.get(0).getOwner());
+        verify(repository, never()).findAll();
+    }
+
+    @Test
+    void testDeleteForOwnerRejectsOtherUsersTask() {
+        when(repository.findByIdAndOwner("1", "bob")).thenReturn(Optional.empty());
+        assertFalse(service.deleteForOwner("1", "bob"));
+        verify(repository, never()).deleteById(anyString());
+    }
+
+    @Test
+    void testUpdateForOwnerRejectsOtherUsersTask() throws Exception {
+        TaskDto dto = new TaskDto();
+        dto.setTitle("x");
+        when(repository.findByIdAndOwner("1", "bob")).thenReturn(Optional.empty());
+        assertTrue(service.updateForOwner("1", dto, "bob").isEmpty());
+        verify(repository, never()).save(any(Task.class));
+    }
 }
