@@ -19,3 +19,13 @@ services:
         sync: false
       - key: SPRING_THYMELEAF_CACHE
         value: "true"
+      - key: IPFS_REQUIRED
+        value: "true"
+      - key: IPFS_API_URL
+        sync: false
+      - key: IPFS_API_KEY
+        sync: false
+      - key: IPFS_GATEWAY_URL
+        sync: false
+      - key: SESSION_COOKIE_SECURE
+        value: "true"

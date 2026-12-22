@@ -66,7 +66,7 @@ class TaskServiceTest {
     @Test
     void testListForOwnerOnlyReturnsOwnersTasks() {
         Task mine = new Task("1", "t1", "d1", "cid1", "pending", "alice");
-        when(repository.findByOwner("alice")).thenReturn(List.of(mine));
+        when(repository.findByOwnerIn(List.of("alice"))).thenReturn(List.of(mine));
         List<Task> result = service.listForOwner("alice");
         assertEquals(1, result.size());
         assertEquals("alice", result.get(0).getOwner());
@@ -75,7 +75,7 @@ class TaskServiceTest {
 
     @Test
     void testDeleteForOwnerRejectsOtherUsersTask() {
-        when(repository.findByIdAndOwner("1", "bob")).thenReturn(Optional.empty());
+        when(repository.findByIdAndOwnerIn("1", List.of("bob"))).thenReturn(Optional.empty());
         assertFalse(service.deleteForOwner("1", "bob"));
         verify(repository, never()).deleteById(anyString());
     }
@@ -84,8 +84,34 @@ class TaskServiceTest {
     void testUpdateForOwnerRejectsOtherUsersTask() throws Exception {
         TaskDto dto = new TaskDto();
         dto.setTitle("x");
-        when(repository.findByIdAndOwner("1", "bob")).thenReturn(Optional.empty());
+        when(repository.findByIdAndOwnerIn("1", List.of("bob"))).thenReturn(Optional.empty());
         assertTrue(service.updateForOwner("1", dto, "bob").isEmpty());
         verify(repository, never()).save(any(Task.class));
+    }
+
+    @Test
+    void testListForOwnerIdentityMatchesStableAndLegacyKeys() {
+        var owner = new com.example.springdemo.security.OwnerIdentity("github:42", "alice");
+        Task legacy = new Task("1", "t1", "d1", "cid1", "pending", "alice");
+        Task stable = new Task("2", "t2", "d2", "cid2", "pending", "github:42");
+        when(repository.findByOwnerIn(List.of("github:42", "alice")))
+                .thenReturn(List.of(legacy, stable));
+        assertEquals(2, service.listForOwner(owner).size());
+    }
+
+    @Test
+    void testUpdateForOwnerMigratesLegacyOwnerKey() throws Exception {
+        var owner = new com.example.springdemo.security.OwnerIdentity("github:42", "alice");
+        Task legacy = new Task("1", "t1", "d1", "cid1", "pending", "alice");
+        when(repository.findByIdAndOwnerIn("1", List.of("github:42", "alice")))
+                .thenReturn(Optional.of(legacy));
+        when(ipfsService.add(anyString())).thenReturn("cid2");
+        when(repository.save(any(Task.class))).thenAnswer(inv -> inv.getArgument(0));
+        TaskDto dto = new TaskDto();
+        dto.setTitle("renamed");
+        var result = service.updateForOwner("1", dto, owner);
+        assertTrue(result.isPresent());
+        assertEquals("github:42", result.get().getOwner());
+        assertEquals("alice", result.get().getOwnerLogin());
     }
 }

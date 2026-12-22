@@ -2,7 +2,13 @@ package com.example.springdemo.controller;
 
 import com.example.springdemo.domain.Task;
 import com.example.springdemo.dto.TaskDto;
+import com.example.springdemo.security.OwnerIdentity;
 import com.example.springdemo.service.TaskService;
+import jakarta.servlet.http.HttpServletRequest;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.core.user.OAuth2User;
@@ -19,14 +25,16 @@ import java.util.List;
 @RequestMapping("/tasks")
 public class TaskController {
 
+    private static final Logger log = LoggerFactory.getLogger(TaskController.class);
+
     private final TaskService taskService;
 
     public TaskController(TaskService taskService) {
         this.taskService = taskService;
     }
 
-    private static String ownerOf(OAuth2User principal) {
-        return principal != null ? principal.getAttribute("login") : "anonymous";
+    private static OwnerIdentity ownerOf(OAuth2User principal) {
+        return OwnerIdentity.of(principal);
     }
 
     @GetMapping
@@ -44,9 +52,20 @@ public class TaskController {
             }
             return "tasks/index";
         } catch (Exception e) {
+            // Infrastructure failure must not look like an empty workspace:
+            // keep the real auth state and show an explicit error state.
+            log.error("Failed to load tasks", e);
             model.addAttribute("tasks", List.of());
+            model.addAttribute("loadError", true);
             model.addAttribute("error", "Tasks could not be loaded. Please try again.");
-            model.addAttribute("isAuthenticated", false);
+            model.addAttribute("isAuthenticated", oauth2User != null);
+            if (oauth2User != null) {
+                model.addAttribute("userName", oauth2User.getAttribute("login"));
+                model.addAttribute("avatarUrl", oauth2User.getAttribute("avatar_url"));
+            } else {
+                model.addAttribute("userName", "Guest");
+                model.addAttribute("avatarUrl", null);
+            }
             return "tasks/index";
         }
     }
@@ -67,8 +86,7 @@ public class TaskController {
             return "tasks/form";
         }
         try {
-            String owner = ownerOf(principal);
-            Task created = taskService.create(dto, owner);
+            Task created = taskService.create(dto, ownerOf(principal));
             redirectAttributes.addFlashAttribute("message", 
                 "Task created successfully! CID: " + created.getCid());
             return "redirect:/tasks";
@@ -154,8 +172,7 @@ public class TaskController {
     @PostMapping("/api")
     @ResponseBody
     public ResponseEntity<?> createApi(@Valid @RequestBody TaskDto dto, @AuthenticationPrincipal OAuth2User principal) throws Exception {
-        String owner = ownerOf(principal);
-        Task created = taskService.create(dto, owner);
+        Task created = taskService.create(dto, ownerOf(principal));
         return ResponseEntity.ok(created);
     }
 
@@ -196,10 +213,22 @@ public class TaskController {
         }
     }
 
-    // Global Exception Handler for UI
+    // Exception handler: JSON errors for /tasks/api/** (never an HTML
+    // redirect or a silent empty result), flash-message redirect for UI.
     @ExceptionHandler(Exception.class)
-    public String handleUiException(Exception e, RedirectAttributes redirectAttributes) {
-        redirectAttributes.addFlashAttribute("error", 
+    public Object handleException(Exception e, HttpServletRequest request,
+                                  RedirectAttributes redirectAttributes) {
+        if (request.getRequestURI().startsWith("/tasks/api")) {
+            if (e instanceof MethodArgumentNotValidException) {
+                return ResponseEntity.status(HttpStatus.BAD_REQUEST)
+                        .body(new ErrorResponse("Validation failed", "Please check the submitted fields."));
+            }
+            log.error("Unhandled task API error", e);
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
+                    .body(new ErrorResponse("Internal server error", "Please try again later."));
+        }
+        log.error("Unhandled task UI error", e);
+        redirectAttributes.addFlashAttribute("error",
             "An unexpected error occurred. Please try again.");
         return "redirect:/tasks";
     }
