@@ -9,13 +9,15 @@ import org.springframework.security.web.SecurityFilterChain;
 
 @Configuration
 public class SecurityConfig {
-    
+
     @Bean
     public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
         http
             .authorizeHttpRequests(auth -> auth
-                .requestMatchers("/", "/login", "/login/**", "/oauth2/**", "/health", "/api/public/**", "/tasks", "/tasks/**").permitAll()
-                .anyRequest().permitAll()
+                .requestMatchers("/", "/login", "/login/**", "/oauth2/**",
+                        "/health", "/actuator/health", "/actuator/health/**",
+                        "/css/**", "/js/**", "/favicon.ico", "/error").permitAll()
+                .anyRequest().authenticated()
             )
             .oauth2Login(oauth2 -> oauth2
                 .defaultSuccessUrl("/tasks", true)
@@ -25,8 +27,10 @@ public class SecurityConfig {
                 .logoutSuccessUrl("/")
                 .permitAll()
             )
-            .csrf(csrf -> csrf.disable())
-            .cors(cors -> cors.disable());
+            // Browser forms keep CSRF protection (Thymeleaf injects the token).
+            // The JSON API is exempted so API clients are not blocked; it still
+            // requires an authenticated session.
+            .csrf(csrf -> csrf.ignoringRequestMatchers("/tasks/api/**", "/api/**"));
         return http.build();
     }
 
