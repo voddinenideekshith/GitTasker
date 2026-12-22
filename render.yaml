@@ -1,0 +1,21 @@
+# Render Blueprint for GitTasker (recommendation only - not deployed).
+# Create the service from this repo in Render, then set the secret env vars
+# in the Render dashboard. MongoDB: use a MongoDB Atlas cluster and paste its
+# connection string as SPRING_DATA_MONGODB_URI.
+services:
+  - type: web
+    name: gittasker
+    runtime: docker
+    plan: starter
+    healthCheckPath: /actuator/health
+    envVars:
+      - key: SPRING_DATA_MONGODB_URI
+        sync: false
+      - key: SPRING_DATA_MONGODB_DATABASE
+        value: GitTasker
+      - key: SPRING_SECURITY_OAUTH2_CLIENT_REGISTRATION_GITHUB_CLIENT_ID
+        sync: false
+      - key: SPRING_SECURITY_OAUTH2_CLIENT_REGISTRATION_GITHUB_CLIENT_SECRET
+        sync: false
+      - key: SPRING_THYMELEAF_CACHE
+        value: "true"

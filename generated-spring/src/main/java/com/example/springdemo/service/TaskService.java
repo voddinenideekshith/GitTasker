@@ -94,6 +94,45 @@ public class TaskService {
         }
     }
 
+    // ---- Owner-scoped operations (used by the web/API controllers) ----
+
+    public List<Task> listForOwner(String owner) {
+        return repository.findByOwner(owner);
+    }
+
+    public Optional<Task> findByIdForOwner(String id, String owner) {
+        return repository.findByIdAndOwner(id, owner);
+    }
+
+    @CacheEvict(value = "tasks", allEntries = true)
+    public Optional<Task> updateForOwner(String id, TaskDto dto, String owner) throws Exception {
+        Optional<Task> existing = repository.findByIdAndOwner(id, owner);
+        if (existing.isEmpty()) {
+            return Optional.empty();
+        }
+        Task task = existing.get();
+        String json = mapper.writeValueAsString(dto);
+        task.setCid(ipfsService.add(json));
+        task.setTitle(dto.getTitle());
+        task.setDescription(dto.getDescription());
+        task.setStatus(dto.getStatus());
+        return Optional.of(repository.save(task));
+    }
+
+    @CacheEvict(value = "tasks", allEntries = true)
+    public boolean deleteForOwner(String id, String owner) {
+        Optional<Task> existing = repository.findByIdAndOwner(id, owner);
+        if (existing.isEmpty()) {
+            return false;
+        }
+        repository.deleteById(id);
+        return true;
+    }
+
+    public Optional<Task> getTaskByCidForOwner(String cid, String owner) {
+        return repository.findByCidAndOwner(cid, owner);
+    }
+
     @Cacheable(value = "ipfs-tasks", key = "#cid")
     public Task getTask(String cid) throws Exception {
         try {
