@@ -32,7 +32,7 @@ class TaskControllerTest {
 
     @Test
     void testList() {
-        when(service.listAll()).thenReturn(List.of());
+        when(service.listForOwner("anonymous")).thenReturn(List.of());
         String view = controller.list(null, model);
         assertEquals("tasks/index", view);
         verify(model).addAttribute(eq("tasks"), anyList());
@@ -46,8 +46,8 @@ class TaskControllerTest {
 
     @Test
     void testEditFormNotFound() {
-        when(service.findById("1")).thenReturn(Optional.empty());
-        String view = controller.editForm("1", model, redirectAttributes);
+        when(service.findByIdForOwner("1", "anonymous")).thenReturn(Optional.empty());
+        String view = controller.editForm("1", null, model, redirectAttributes);
         assertEquals("redirect:/tasks", view);
     }
 }
